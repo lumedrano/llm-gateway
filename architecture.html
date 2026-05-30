@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Gateway Architecture</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;700;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a3a;
+    --border-bright: #3a3a52;
+    --text: #e8e8f0;
+    --text-muted: #6a6a88;
+    --text-dim: #3a3a55;
+
+    --ollama: #00d4aa;
+    --ollama-dim: rgba(0,212,170,0.12);
+    --anthropic: #ff6b4a;
+    --anthropic-dim: rgba(255,107,74,0.12);
+    --openai: #74b9ff;
+    --openai-dim: rgba(116,185,255,0.12);
+    --byop: #f9ca24;
+    --byop-dim: rgba(249,202,36,0.12);
+
+    --gateway: #c084fc;
+    --gateway-dim: rgba(192,132,252,0.12);
+    --middleware: #34d399;
+    --factory: #60a5fa;
+    --config: #fb923c;
+    --config-dim: rgba(251,146,60,0.12);
+
+    --flow: #ffffff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Noise texture overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.035'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 48px 24px 80px;
+  }
+
+  /* ── Header ─────────────────────────────── */
+  .header {
+    margin-bottom: 56px;
+  }
+  .header-label {
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+  }
+  .header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(28px, 5vw, 48px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    background: linear-gradient(135deg, #e8e8f0 0%, #8888aa 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .header p {
+    margin-top: 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.6;
+    max-width: 560px;
+  }
+
+  /* ── Section title ───────────────────────── */
+  .section-label {
+    font-size: 9px;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 20px;
+    padding-left: 2px;
+  }
+
+  /* ── Flow diagram ────────────────────────── */
+  .flow-diagram {
+    margin-bottom: 64px;
+  }
+
+  .flow-track {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  /* Each row in the flow */
+  .flow-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    position: relative;
+  }
+
+  /* Connector lines between rows */
+  .flow-connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding-left: 80px;
+    gap: 6px;
+  }
+  .flow-connector .arrow-line {
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(to bottom, var(--border-bright), var(--border));
+    position: relative;
+  }
+  .flow-connector .arrow-label {
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-left: 12px;
+    white-space: nowrap;
+  }
+
+  /* ── Application layer ───────────────────── */
+  .layer-app {
+    background: var(--surface2);
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    padding: 20px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex: 1;
+    transition: border-color 0.2s;
+    cursor: default;
+    position: relative;
+    overflow: hidden;
+  }
+  .layer-app::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.03) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .layer-app:hover { border-color: #5a5a7a; }
+
+  .layer-icon {
+    font-size: 20px;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .layer-info { flex: 1 }
+  .layer-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 3px;
+  }
+  .layer-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+  .layer-code {
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    white-space: nowrap;
+  }
+  .layer-code span { color: var(--gateway); }
+
+  /* ── Config layer ────────────────────────── */
+  .layer-config {
+    background: var(--config-dim);
+    border: 1px solid rgba(251,146,60,0.35);
+    border-radius: 8px;
+    padding: 16px 20px;
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    align-items: stretch;
+  }
+  .config-file {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid rgba(251,146,60,0.2);
+    border-radius: 6px;
+    padding: 12px 14px;
+  }
+  .config-file-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--config);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .config-file-items {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .config-file-items li {
+    font-size: 10px;
+    color: var(--text-muted);
+    padding-left: 10px;
+    position: relative;
+  }
+  .config-file-items li::before {
+    content: '·';
+    position: absolute;
+    left: 2px;
+    color: var(--config);
+    opacity: 0.5;
+  }
+
+  /* ── Gateway core box ────────────────────── */
+  .gateway-core {
+    border: 1px solid var(--gateway);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+    position: relative;
+  }
+  .gateway-core::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 0%, rgba(192,132,252,0.07) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .gateway-header {
+    background: rgba(192,132,252,0.1);
+    border-bottom: 1px solid rgba(192,132,252,0.25);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .gateway-header-label {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--gateway);
+    letter-spacing: 0.05em;
+  }
+  .gateway-header-sub {
+    font-size: 10px;
+    color: rgba(192,132,252,0.5);
+    margin-left: auto;
+    letter-spacing: 0.1em;
+  }
+
+  .gateway-body {
+    padding: 16px 20px;
+    display: flex;
+    gap: 12px;
+  }
+
+  .gw-module {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    transition: border-color 0.2s, transform 0.15s;
+    cursor: pointer;
+    position: relative;
+  }
+  .gw-module:hover {
+    border-color: var(--border-bright);
+    transform: translateY(-1px);
+  }
+  .gw-module.active {
+    border-color: var(--gateway);
+    background: var(--gateway-dim);
+  }
+
+  .gw-module-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .gw-module-name.middleware { color: var(--middleware); }
+  .gw-module-name.factory { color: var(--factory); }
+  .gw-module-name.base { color: var(--gateway); }
+  .gw-module-name.types { color: #f9ca24; }
+
+  .gw-module-items {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gw-module-items li {
+    font-size: 10px;
+    color: var(--text-muted);
+    padding-left: 10px;
+    position: relative;
+  }
+  .gw-module-items li::before {
+    content: '·';
+    position: absolute;
+    left: 2px;
+    color: var(--border-bright);
+  }
+
+  /* ── Adapter row ─────────────────────────── */
+  .adapters-section {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .adapter-card {
+    flex: 1;
+    min-width: 180px;
+    border-radius: 8px;
+    border: 1px solid;
+    overflow: hidden;
+    transition: transform 0.15s, box-shadow 0.15s;
+    cursor: pointer;
+    background: var(--surface);
+  }
+  .adapter-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+
+  .adapter-card.ollama  { border-color: rgba(0,212,170,0.4);  }
+  .adapter-card.anthropic { border-color: rgba(255,107,74,0.4); }
+  .adapter-card.openai  { border-color: rgba(116,185,255,0.4); }
+  .adapter-card.byop    { border-color: rgba(249,202,36,0.4);  }
+
+  .adapter-header {
+    padding: 12px 14px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .adapter-card.ollama  .adapter-header { background: var(--ollama-dim); }
+  .adapter-card.anthropic .adapter-header { background: var(--anthropic-dim); }
+  .adapter-card.openai  .adapter-header { background: var(--openai-dim); }
+  .adapter-card.byop    .adapter-header { background: var(--byop-dim); }
+
+  .adapter-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .ollama  .adapter-dot { background: var(--ollama); }
+  .anthropic .adapter-dot { background: var(--anthropic); }
+  .openai  .adapter-dot { background: var(--openai); }
+  .byop    .adapter-dot { background: var(--byop); }
+
+  .adapter-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .ollama  .adapter-name { color: var(--ollama); }
+  .anthropic .adapter-name { color: var(--anthropic); }
+  .openai  .adapter-name { color: var(--openai); }
+  .byop    .adapter-name { color: var(--byop); }
+
+  .adapter-file {
+    font-size: 9px;
+    color: var(--text-dim);
+    margin-left: auto;
+  }
+
+  .adapter-body {
+    padding: 10px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .adapter-method {
+    font-size: 10px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .adapter-method-tag {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .tag-chat    { border-color: rgba(192,132,252,0.3); color: var(--gateway); }
+  .tag-embed   { border-color: rgba(52,211,153,0.3);  color: var(--middleware); }
+  .tag-stream  { border-color: rgba(96,165,250,0.3);  color: var(--factory); }
+
+  .adapter-note {
+    font-size: 9px;
+    color: var(--text-dim);
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    line-height: 1.5;
+  }
+
+  /* ── Endpoints row ───────────────────────── */
+  .endpoints-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .endpoint-chip {
+    flex: 1;
+    min-width: 120px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    background: var(--surface2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--text-muted);
+    transition: border-color 0.2s;
+  }
+  .endpoint-chip:hover { border-color: var(--border-bright); }
+  .endpoint-url {
+    font-size: 9px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+  .ep-badge {
+    font-size: 8px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .ep-cloud { background: rgba(0,212,170,0.15); color: var(--ollama); border: 1px solid rgba(0,212,170,0.3); }
+  .ep-local { background: rgba(116,185,255,0.12); color: var(--openai); border: 1px solid rgba(116,185,255,0.3); }
+  .ep-api   { background: rgba(255,107,74,0.12); color: var(--anthropic); border: 1px solid rgba(255,107,74,0.3); }
+
+  /* ── Call flow section ───────────────────── */
+  .callflow {
+    margin-bottom: 64px;
+  }
+
+  .callflow-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .cf-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+    cursor: default;
+  }
+  .cf-step:last-child { border-bottom: none; }
+  .cf-step:hover { background: var(--surface2); }
+
+  .cf-num {
+    width: 44px;
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-dim);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    flex-shrink: 0;
+  }
+
+  .cf-body {
+    flex: 1;
+    padding: 14px 20px;
+  }
+
+  .cf-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 5px;
+  }
+
+  .cf-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.6;
+    margin-bottom: 8px;
+  }
+
+  .cf-code {
+    font-size: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 12px;
+    color: var(--text-muted);
+    line-height: 1.7;
+    overflow-x: auto;
+  }
+  .cf-code .kw  { color: var(--gateway); }
+  .cf-code .fn  { color: var(--factory); }
+  .cf-code .str { color: var(--middleware); }
+  .cf-code .cm  { color: var(--text-dim); }
+
+  .cf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .badge-factory    { background: rgba(96,165,250,0.12); color: var(--factory);    border: 1px solid rgba(96,165,250,0.3); }
+  .badge-middleware { background: rgba(52,211,153,0.12); color: var(--middleware); border: 1px solid rgba(52,211,153,0.3); }
+  .badge-adapter    { background: var(--gateway-dim);    color: var(--gateway);    border: 1px solid rgba(192,132,252,0.3); }
+  .badge-provider   { background: var(--ollama-dim);     color: var(--ollama);     border: 1px solid rgba(0,212,170,0.3); }
+  .badge-config     { background: var(--config-dim);     color: var(--config);     border: 1px solid rgba(251,146,60,0.3); }
+
+  /* ── Schema section ──────────────────────── */
+  .schema-section { margin-bottom: 64px; }
+
+  .schema-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+  }
+
+  .schema-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .schema-card:hover { border-color: var(--border-bright); }
+
+  .schema-card-header {
+    padding: 10px 16px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .schema-card-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .schema-card-type {
+    font-size: 9px;
+    color: var(--text-dim);
+    margin-left: auto;
+    letter-spacing: 0.1em;
+  }
+
+  .schema-fields {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .schema-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+  }
+  .sf-name  { color: var(--factory); min-width: 110px; }
+  .sf-type  { color: var(--middleware); min-width: 80px; }
+  .sf-note  { color: var(--text-dim); font-size: 9px; flex: 1; }
+  .sf-opt   { color: rgba(249,202,36,0.6); font-size: 9px; margin-left: auto; }
+
+  /* ── Divider ─────────────────────────────── */
+  .divider {
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--border), transparent);
+    margin: 48px 0;
+  }
+
+  /* ── Arrows between sections ─────────────── */
+  .big-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+    gap: 2px;
+    margin: 4px 0;
+  }
+  .big-arrow svg { color: var(--border-bright); }
+  .big-arrow-label {
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 2px; }
+
+  /* ── Tooltip ─────────────────────────────── */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--surface2);
+    border: 1px solid var(--border-bright);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    z-index: 100;
+    pointer-events: none;
+  }
+
+  /* responsive */
+  @media (max-width: 640px) {
+    .gateway-body { flex-direction: column; }
+    .adapters-section { flex-direction: column; }
+    .gw-module { min-width: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-label">Architecture Reference</div>
+    <h1>LLM Gateway</h1>
+    <p>A unified provider-agnostic client factory. Configure providers in <code style="color:var(--config);font-size:12px">models.yaml</code>, secrets in <code style="color:var(--config);font-size:12px">.env</code> — swap models and providers without touching app code.</p>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       SECTION 1 — RUNTIME FLOW DIAGRAM
+  ════════════════════════════════════════════ -->
+  <div class="flow-diagram">
+    <div class="section-label">01 — Runtime Architecture</div>
+
+    <div class="flow-track">
+
+      <!-- Config layer -->
+      <div class="flow-row">
+        <div class="layer-config">
+          <div class="config-file" data-tip="Safe to commit — holds names, not secrets">
+            <div class="config-file-title">📄 models.yaml</div>
+            <ul class="config-file-items">
+              <li>arch_1, arch_2, … (named architectures)</li>
+              <li>provider + model per entry</li>
+              <li>base_url_env / api_key_env names</li>
+            </ul>
+          </div>
+          <div class="config-file" data-tip="Never commit — holds actual secret values">
+            <div class="config-file-title">🔒 .env</div>
+            <ul class="config-file-items">
+              <li>ACTIVE_ARCH=arch_1</li>
+              <li>OLLAMA_CLOUD_URL=https://…</li>
+              <li>OLLAMA_API_KEY=sk-…</li>
+            </ul>
+          </div>
+          <div class="config-file" data-tip="config.py resolves env vars into typed dataclasses">
+            <div class="config-file-title">⚙️ config.py</div>
+            <ul class="config-file-items">
+              <li>load_env() → dict</li>
+              <li>load_arch() → ArchConfig</li>
+              <li>ProviderConfig (typed)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow down -->
+      <div class="big-arrow">
+        <svg width="14" height="20" viewBox="0 0 14 20" fill="none">
+          <line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M2 11 L7 18 L12 11" stroke="currentColor" stroke-width="1.5" fill="none"/>
+        </svg>
+        <div class="big-arrow-label">ArchConfig — typed, IDE-visible provider settings</div>
+      </div>
+
+      <!-- App layer -->
+      <div class="flow-row">
+        <div class="layer-app">
+          <div class="layer-icon">⚙️</div>
+          <div class="layer-info">
+            <div class="layer-name">Your Application</div>
+            <div class="layer-desc">Calls the gateway. Provider, model, URL and key all come from yaml — nothing hardcoded. Swap providers by changing ACTIVE_ARCH in .env.</div>
+          </div>
+          <div class="layer-code"><span>LLMFactory</span>.from_arch(arch)</div>
+        </div>
+      </div>
+
+      <!-- Arrow down -->
+      <div class="big-arrow">
+        <svg width="14" height="20" viewBox="0 0 14 20" fill="none">
+          <line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M2 11 L7 18 L12 11" stroke="currentColor" stroke-width="1.5" fill="none"/>
+        </svg>
+        <div class="big-arrow-label">ChatRequest / EmbedRequest</div>
+      </div>
+
+      <!-- Gateway core -->
+      <div class="flow-row">
+        <div class="gateway-core" style="flex:1">
+          <div class="gateway-header">
+            <div class="gateway-header-label">llm_gateway  /  core</div>
+            <div class="gateway-header-sub">config.py · factory.py · base.py · middleware.py · types.py</div>
+          </div>
+          <div class="gateway-body">
+
+            <div class="gw-module" data-tip="Stores named providers, resolves .get()">
+              <div class="gw-module-name factory">LLMFactory</div>
+              <ul class="gw-module-items">
+                <li>from_arch(ArchConfig)</li>
+                <li>register(name, provider)</li>
+                <li>get(name) → LLMProvider</li>
+              </ul>
+            </div>
+
+            <div class="gw-module" data-tip="Abstract contract every adapter must satisfy">
+              <div class="gw-module-name base">LLMProvider ABC</div>
+              <ul class="gw-module-items">
+                <li>chat(ChatRequest)</li>
+                <li>embed(EmbedRequest)</li>
+                <li>stream(ChatRequest)</li>
+              </ul>
+            </div>
+
+            <div class="gw-module" data-tip="Wraps any provider — stacked transparently">
+              <div class="gw-module-name middleware">Middleware</div>
+              <ul class="gw-module-items">
+                <li>LoggingMiddleware</li>
+                <li>RetryMiddleware</li>
+                <li>(stackable)</li>
+              </ul>
+            </div>
+
+            <div class="gw-module" data-tip="Normalized dataclasses — no provider leaks">
+              <div class="gw-module-name types">Types</div>
+              <ul class="gw-module-items">
+                <li>ChatRequest/Response</li>
+                <li>EmbedRequest/Response</li>
+                <li>Message · StreamChunk</li>
+              </ul>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- Arrow down -->
+      <div class="big-arrow">
+        <svg width="14" height="20" viewBox="0 0 14 20" fill="none">
+          <line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M2 11 L7 18 L12 11" stroke="currentColor" stroke-width="1.5" fill="none"/>
+        </svg>
+        <div class="big-arrow-label">normalised request translated to provider SDK</div>
+      </div>
+
+      <!-- Adapters -->
+      <div class="flow-row">
+        <div class="adapters-section" style="flex:1">
+
+          <div class="adapter-card ollama" data-tip="providers/ollama.py">
+            <div class="adapter-header">
+              <div class="adapter-dot"></div>
+              <div class="adapter-name">OllamaAdapter</div>
+              <div class="adapter-file">ollama.py</div>
+            </div>
+            <div class="adapter-body">
+              <div class="adapter-method"><span class="adapter-method-tag tag-chat">chat</span> cloud client</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-stream">stream</span> cloud client</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-embed">embed</span> local client</div>
+              <div class="adapter-note">Two separate AsyncClients — cloud for chat (auth required), localhost for embeddings</div>
+            </div>
+          </div>
+
+          <div class="adapter-card anthropic" data-tip="providers/anthropic.py">
+            <div class="adapter-header">
+              <div class="adapter-dot"></div>
+              <div class="adapter-name">AnthropicAdapter</div>
+              <div class="adapter-file">anthropic.py</div>
+            </div>
+            <div class="adapter-body">
+              <div class="adapter-method"><span class="adapter-method-tag tag-chat">chat</span> messages.create</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-stream">stream</span> messages.stream</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-embed" style="opacity:.4">embed</span> <span style="color:#3a3a55;font-size:9px">not supported</span></div>
+              <div class="adapter-note">System prompt lifted to top-level param per Anthropic's API shape</div>
+            </div>
+          </div>
+
+          <div class="adapter-card openai" data-tip="providers/openai.py">
+            <div class="adapter-header">
+              <div class="adapter-dot"></div>
+              <div class="adapter-name">OpenAIAdapter</div>
+              <div class="adapter-file">openai.py</div>
+            </div>
+            <div class="adapter-body">
+              <div class="adapter-method"><span class="adapter-method-tag tag-chat">chat</span> completions.create</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-stream">stream</span> completions stream</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-embed">embed</span> embeddings.create</div>
+              <div class="adapter-note">max_tokens field name differs — adapter handles the translation silently</div>
+            </div>
+          </div>
+
+          <div class="adapter-card byop" data-tip="Any class extending LLMProvider">
+            <div class="adapter-header">
+              <div class="adapter-dot"></div>
+              <div class="adapter-name">Your Adapter</div>
+              <div class="adapter-file">BYOP</div>
+            </div>
+            <div class="adapter-body">
+              <div class="adapter-method"><span class="adapter-method-tag tag-chat">chat</span> your logic</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-stream">stream</span> optional</div>
+              <div class="adapter-method"><span class="adapter-method-tag tag-embed">embed</span> your logic</div>
+              <div class="adapter-note">Subclass LLMProvider, implement chat + embed, register — done</div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Arrow down -->
+      <div class="big-arrow">
+        <svg width="14" height="20" viewBox="0 0 14 20" fill="none">
+          <line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M2 11 L7 18 L12 11" stroke="currentColor" stroke-width="1.5" fill="none"/>
+        </svg>
+        <div class="big-arrow-label">native SDK call to live endpoint</div>
+      </div>
+
+      <!-- Endpoints -->
+      <div class="flow-row">
+        <div class="endpoints-row" style="flex:1">
+          <div class="endpoint-chip">
+            <span>☁️</span>
+            <div>
+              <div>Ollama Cloud</div>
+              <div class="endpoint-url">your-cloud-url · Bearer auth</div>
+            </div>
+            <span class="ep-badge ep-cloud">chat</span>
+          </div>
+          <div class="endpoint-chip">
+            <span>🖥️</span>
+            <div>
+              <div>Ollama Local</div>
+              <div class="endpoint-url">localhost:11434 · no auth</div>
+            </div>
+            <span class="ep-badge ep-local">embed</span>
+          </div>
+          <div class="endpoint-chip">
+            <span>🔺</span>
+            <div>
+              <div>Anthropic API</div>
+              <div class="endpoint-url">api.anthropic.com</div>
+            </div>
+            <span class="ep-badge ep-api">chat</span>
+          </div>
+          <div class="endpoint-chip">
+            <span>◼</span>
+            <div>
+              <div>OpenAI API</div>
+              <div class="endpoint-url">api.openai.com</div>
+            </div>
+            <span class="ep-badge ep-local">chat + embed</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ═══════════════════════════════════════════
+       SECTION 2 — CALL FLOW STEPS
+  ════════════════════════════════════════════ -->
+  <div class="callflow">
+    <div class="section-label">02 — What Happens on a Single .chat() Call</div>
+
+    <div class="callflow-steps">
+
+      <div class="cf-step">
+        <div class="cf-num">01</div>
+        <div class="cf-body">
+          <div class="cf-title">Config loaded from .env + models.yaml <span class="cf-badge badge-config">config.py</span></div>
+          <div class="cf-desc">load_env() validates required env vars. load_arch() reads models.yaml, resolves all *_env references to their actual values, and returns a typed ArchConfig. Your IDE sees every attribute on the returned object.</div>
+          <div class="cf-code">
+<span class="kw">env</span>  = load_env(required=[<span class="str">"ACTIVE_ARCH"</span>])<br>
+<span class="kw">arch</span> = load_arch(<span class="str">"models.yaml"</span>, arch=env[<span class="str">"ACTIVE_ARCH"</span>])<br>
+<span class="cm"># arch.chat[0].provider  → "ollama"</span><br>
+<span class="cm"># arch.chat[0].model     → "llama3.2"</span><br>
+<span class="cm"># arch.chat[0].base_url  → "https://your-cloud-url"  (resolved)</span><br>
+<span class="cm"># arch.chat[0].api_key   → "sk-..."                  (resolved)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">02</div>
+        <div class="cf-body">
+          <div class="cf-title">Factory built from ArchConfig <span class="cf-badge badge-factory">factory.py</span></div>
+          <div class="cf-desc">LLMFactory.from_arch() reads the typed config, constructs the right SDK clients, wraps them in adapters, and registers them — no manual client construction in your app.</div>
+          <div class="cf-code">
+<span class="kw">factory</span> = LLMFactory.<span class="fn">from_arch</span>(arch)<br>
+<span class="cm"># Automatically registers every provider in the arch</span><br>
+<span class="cm"># Middleware (logging + retry) applied by default</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">03</div>
+        <div class="cf-body">
+          <div class="cf-title">App builds a ChatRequest <span class="cf-badge badge-factory">types.py</span></div>
+          <div class="cf-desc">All providers receive the exact same dataclass. No provider-specific fields enter your app code.</div>
+          <div class="cf-code">
+<span class="kw">req</span> = ChatRequest(<br>
+&nbsp;&nbsp;model=<span class="str">"llama3.2"</span>,<br>
+&nbsp;&nbsp;messages=[Message(role=<span class="str">"user"</span>, content=<span class="str">"Hello"</span>)],<br>
+&nbsp;&nbsp;max_tokens=<span class="str">256</span>,<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">04</div>
+        <div class="cf-body">
+          <div class="cf-title">Factory resolves the provider <span class="cf-badge badge-factory">factory.py</span></div>
+          <div class="cf-desc">LLMFactory looks up the registry dict by name and returns the wrapped provider. Raises KeyError if not registered.</div>
+          <div class="cf-code">
+<span class="kw">provider</span> = factory.<span class="fn">get</span>(chat_cfg.provider)<br>
+<span class="cm"># Returns: RetryMiddleware → LoggingMiddleware → OllamaAdapter</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">05</div>
+        <div class="cf-body">
+          <div class="cf-title">Retry middleware wraps the call <span class="cf-badge badge-middleware">middleware.py</span></div>
+          <div class="cf-desc">If the call fails with a transient error, RetryMiddleware waits with exponential backoff and retries up to max_attempts times.</div>
+          <div class="cf-code">
+<span class="cm"># Transparent to your code — same .chat() call</span><br>
+<span class="cm"># attempt 1 → fail → wait 1s → attempt 2 → fail → wait 2s → attempt 3</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">06</div>
+        <div class="cf-body">
+          <div class="cf-title">Logging middleware records the request <span class="cf-badge badge-middleware">middleware.py</span></div>
+          <div class="cf-desc">Logs provider name, model, latency, and token usage. Runs on every call without touching adapter code.</div>
+          <div class="cf-code">
+INFO&nbsp; [chat] provider=OllamaAdapter model=llama3.2<br>
+INFO&nbsp; [chat] done&nbsp; model=llama3.2&nbsp; in=12&nbsp;&nbsp; out=87&nbsp;&nbsp; 0.43s
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">07</div>
+        <div class="cf-body">
+          <div class="cf-title">Adapter translates to the provider SDK <span class="cf-badge badge-adapter">providers/ollama.py</span></div>
+          <div class="cf-desc">OllamaAdapter converts the unified ChatRequest into the exact kwargs Ollama's AsyncClient expects. Each provider has different field names and shapes — the adapter absorbs all of that.</div>
+          <div class="cf-code">
+<span class="cm"># Inside OllamaAdapter.chat():</span><br>
+<span class="kw">response</span> = <span class="kw">await</span> self._chat_client.<span class="fn">chat</span>(<br>
+&nbsp;&nbsp;model=<span class="str">"llama3.2"</span>,<br>
+&nbsp;&nbsp;messages=[{<span class="str">"role"</span>: <span class="str">"user"</span>, <span class="str">"content"</span>: <span class="str">"Hello"</span>}],<br>
+&nbsp;&nbsp;options={<span class="str">"temperature"</span>: 0.7, <span class="str">"num_predict"</span>: 256},<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">08</div>
+        <div class="cf-body">
+          <div class="cf-title">Response normalized back to ChatResponse <span class="cf-badge badge-adapter">providers/ollama.py</span></div>
+          <div class="cf-desc">The raw Ollama response is mapped into the shared ChatResponse dataclass. Token field names differ per provider — all mapped here.</div>
+          <div class="cf-code">
+<span class="kw">return</span> ChatResponse(<br>
+&nbsp;&nbsp;content=response.message.content,<br>
+&nbsp;&nbsp;model=<span class="str">"llama3.2"</span>,<br>
+&nbsp;&nbsp;input_tokens=response.prompt_eval_count,<br>
+&nbsp;&nbsp;output_tokens=response.eval_count,<br>
+)
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-step">
+        <div class="cf-num">09</div>
+        <div class="cf-body">
+          <div class="cf-title">App receives a ChatResponse <span class="cf-badge badge-provider">your code</span></div>
+          <div class="cf-desc">Same shape regardless of which provider ran. Switch "ollama" to "anthropic" and this line is unchanged.</div>
+          <div class="cf-code">
+<span class="kw">result</span> = <span class="kw">await</span> provider.<span class="fn">chat</span>(req)<br>
+<span class="fn">print</span>(result.content)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="cm"># always a string</span><br>
+<span class="fn">print</span>(result.output_tokens)&nbsp;<span class="cm"># always an int</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ═══════════════════════════════════════════
+       SECTION 3 — DATA SCHEMA
+  ════════════════════════════════════════════ -->
+  <div class="schema-section">
+    <div class="section-label">03 — Data Schema  (config.py + types.py)</div>
+
+    <div class="schema-grid">
+
+      <div class="schema-card" style="border-color:rgba(251,146,60,0.3)">
+        <div class="schema-card-header" style="background:var(--config-dim);border-color:rgba(251,146,60,0.2)">
+          <div class="schema-card-title" style="color:var(--config)">ProviderConfig</div>
+          <div class="schema-card-type">config.py</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">provider</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">"ollama" | "anthropic" | "openai"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">model</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">e.g. "llama3.2"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">base_url</span>
+            <span class="sf-type">str | None</span>
+            <span class="sf-note">resolved from base_url_env</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">api_key</span>
+            <span class="sf-type">str | None</span>
+            <span class="sf-note">resolved from api_key_env</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">base_url_env</span>
+            <span class="sf-type">str | None</span>
+            <span class="sf-note">env var name (for debug)</span>
+            <span class="sf-opt">optional</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">api_key_env</span>
+            <span class="sf-type">str | None</span>
+            <span class="sf-note">env var name (for debug)</span>
+            <span class="sf-opt">optional</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card" style="border-color:rgba(251,146,60,0.3)">
+        <div class="schema-card-header" style="background:var(--config-dim);border-color:rgba(251,146,60,0.2)">
+          <div class="schema-card-title" style="color:var(--config)">ArchConfig</div>
+          <div class="schema-card-type">config.py</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">name</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">e.g. "arch_1"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">chat</span>
+            <span class="sf-type">list[ProviderConfig]</span>
+            <span class="sf-note">chat provider entries</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">embed</span>
+            <span class="sf-type">list[ProviderConfig]</span>
+            <span class="sf-note">embed provider entries</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">Message</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">role</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">"user" | "assistant" | "system"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">content</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">message text</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">ChatRequest</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">model</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">e.g. "llama3.2"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">messages</span>
+            <span class="sf-type">list[Message]</span>
+            <span class="sf-note">conversation history</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">temperature</span>
+            <span class="sf-type">float</span>
+            <span class="sf-note">default 0.7</span>
+            <span class="sf-opt">optional</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">max_tokens</span>
+            <span class="sf-type">int</span>
+            <span class="sf-note">default 1024</span>
+            <span class="sf-opt">optional</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">system</span>
+            <span class="sf-type">str | None</span>
+            <span class="sf-note">convenience system prompt</span>
+            <span class="sf-opt">optional</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">ChatResponse</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">content</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">model reply text</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">model</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">model that responded</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">input_tokens</span>
+            <span class="sf-type">int</span>
+            <span class="sf-note">prompt token count</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">output_tokens</span>
+            <span class="sf-type">int</span>
+            <span class="sf-note">completion token count</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">StreamChunk</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">delta</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">new text fragment</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">done</span>
+            <span class="sf-type">bool</span>
+            <span class="sf-note">True on final chunk</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">EmbedRequest</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">model</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">e.g. "nomic-embed-text"</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">inputs</span>
+            <span class="sf-type">list[str]</span>
+            <span class="sf-note">always a list — batch ready</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schema-card">
+        <div class="schema-card-header">
+          <div class="schema-card-title">EmbedResponse</div>
+          <div class="schema-card-type">@dataclass</div>
+        </div>
+        <div class="schema-fields">
+          <div class="schema-field">
+            <span class="sf-name">embeddings</span>
+            <span class="sf-type">list[list[float]]</span>
+            <span class="sf-note">one vector per input</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">model</span>
+            <span class="sf-type">str</span>
+            <span class="sf-note">model that embedded</span>
+          </div>
+          <div class="schema-field">
+            <span class="sf-name">input_tokens</span>
+            <span class="sf-type">int</span>
+            <span class="sf-note">0 if provider omits this</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

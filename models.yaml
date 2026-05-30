@@ -1,0 +1,40 @@
+# models.yaml
+#
+# Define one or more architectures. Set ACTIVE_ARCH in your .env to pick one.
+# All *_env values reference environment variable NAMES — the gateway resolves
+# the actual values at runtime so secrets never live in this file.
+
+arch_1:
+  chat:
+    - provider: claude
+      model: gpt-oss:120b
+      base_url_env: OLLAMA_CLOUD_URL     # e.g. https://your-cloud.ollama.ai
+      api_key_env: OLLAMA_API_KEY
+  # embed:
+  #   - provider: ollama
+  #     model: nomic-embed-text
+  #     base_url_env: OLLAMA_EMBED_URL     # e.g. http://localhost:11434
+                                         # no api_key_env = no auth required
+
+arch_2:
+  chat:
+    - provider: anthropic
+      model: claude-haiku-4-5-20251001
+      api_key_env: ANTHROPIC_API_KEY
+    - provider: openai                   # index=1 — used as fallback
+      model: gpt-4o-mini
+      api_key_env: OPENAI_API_KEY
+  embed:
+    - provider: openai
+      model: text-embedding-3-small
+      api_key_env: OPENAI_API_KEY
+
+arch_3:
+  chat:
+    - provider: openai
+      model: gpt-4o
+      api_key_env: OPENAI_API_KEY
+  embed:
+    - provider: ollama
+      model: nomic-embed-text
+      base_url_env: OLLAMA_EMBED_URL

@@ -1,0 +1,8 @@
+# Core config dependencies (always required)
+python-dotenv>=1.0.0
+pyyaml>=6.0
+
+# Install only the providers you use
+ollama>=0.4.0
+anthropic>=0.40.0
+openai>=1.50.0
